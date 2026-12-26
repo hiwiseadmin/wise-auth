@@ -1,0 +1,219 @@
+{extend name="__WISE_VIEW__/base" /}
+
+{block name="title"}双因素认证{/block}
+
+{block name="content"}
+<div class="app-main container-fluid"
+     id="ws-2fa-settings"
+     data-csrf="{$csrf_token|default=''}"
+     data-enabled="{$enabled ? '1' : '0'}"
+     data-pending="{$pending ? '1' : '0'}"
+     data-backup-remaining="{$backup_remaining|default='0'}"
+     data-label="{$user_label|default=''}"
+     data-issuer="{$issuer|default='WiseAdmin'}"
+     data-digits="{$digits|default='6'}">
+    {include file="__WISE_VIEW__/index_header" icon="bi bi-shield-lock" caption="双因素认证" buttongroup="" /}
+
+    <div class="row justify-content-center">
+        <div class="col-xl-9">
+            <div class="card mb-4">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-start justify-content-between flex-wrap gap-3 mb-3">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center"
+                                 style="width:52px;height:52px;">
+                                <i class="bi bi-shield-lock fs-4 text-primary"></i>
+                            </div>
+                            <div>
+                                <h5 class="mb-1">双因素认证（2FA）</h5>
+                                <div class="text-secondary small">
+                                    账号：<strong>{$user_label|default=''}</strong>
+                                    · 发行方：{$issuer|default='WiseAdmin'}
+                                </div>
+                            </div>
+                        </div>
+                        <span id="status-badge" class="badge bg-secondary px-3 py-2">未开启</span>
+                    </div>
+
+                    <!-- 未开启 -->
+                    <div id="panel-disabled">
+                        <div class="alert alert-info d-flex gap-2 align-items-start mb-3">
+                            <i class="bi bi-info-circle mt-1"></i>
+                            <div class="small mb-0">
+                                开启后，每次登录除密码外还需输入验证器生成的 {$digits|default='6'} 位动态码，
+                                可显著提升账号安全性。
+                            </div>
+                        </div>
+                        <p class="text-secondary small mb-3">
+                            支持标准 TOTP 验证器：阿里云 App「虚拟 MFA」、Google Authenticator、Microsoft Authenticator 等。
+                        </p>
+                        <div id="pending-hint" class="alert alert-warning d-none small mb-3">
+                            检测到上次绑定尚未完成，可重新生成二维码继续绑定。
+                        </div>
+                        <button type="button" class="btn btn-primary" id="btn-start">
+                            <i class="bi bi-qr-code me-1"></i><span id="btn-start-text">开启双因素认证</span>
+                        </button>
+                    </div>
+
+                    <!-- 绑定中 -->
+                    <div id="panel-setup" class="d-none">
+                        <ol class="ps-3 mb-3 text-secondary small">
+                            <li>用手机验证器 App 扫描下方二维码（或手动输入密钥）。</li>
+                            <li>输入验证器中当前显示的 {$digits|default='6'} 位动态码完成验证。</li>
+                            <li>启用成功后会一次性展示备份码，请妥善保存。</li>
+                        </ol>
+                        <div class="row g-4">
+                            <div class="col-md-5 text-center">
+                                <div class="border rounded-3 p-3 d-inline-block bg-white">
+                                    <img id="qr-image" alt="TOTP 二维码" width="220" height="220"
+                                         style="max-width:100%;height:auto;display:block;">
+                                </div>
+                                <div class="small text-secondary mt-2">使用验证器扫码</div>
+                            </div>
+                            <div class="col-md-7">
+                                <div class="mb-3">
+                                    <label class="form-label small text-secondary mb-1" for="secret-text">手动输入密钥</label>
+                                    <div class="input-group">
+                                        <input type="text" class="form-control font-monospace" id="secret-text" readonly>
+                                        <button class="btn btn-outline-secondary" type="button" id="btn-copy-secret" title="复制密钥">
+                                            <i class="bi bi-clipboard"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <form id="enable-form" novalidate>
+                                    <div class="mb-2">
+                                        <label class="form-label" for="enable-code">动态验证码</label>
+                                        <input type="text" class="form-control" id="enable-code" name="code"
+                                               inputmode="numeric" autocomplete="one-time-code" maxlength="8"
+                                               placeholder="请输入 {$digits|default='6'} 位数字动态码"
+                                               data-validation="required|minLength:6|maxLength:8"
+                                               data-validation-message-required="请输入验证器显示的动态码"
+                                               data-validation-message-minLength="动态码为 6 位数字"
+                                               data-validation-message-maxLength="动态码为 6 位数字">
+                                        <div class="invalid-feedback">
+                                            <span class="validation-text"></span>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex gap-2 mt-3">
+                                        <button type="submit" class="btn btn-primary" id="btn-enable">
+                                            <i class="bi bi-check2-circle me-1"></i>验证并启用
+                                        </button>
+                                        <button type="button" class="btn btn-outline-secondary" id="btn-cancel-setup">取消</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 已开启 -->
+                    <div id="panel-enabled" class="d-none">
+                        <div class="alert alert-success d-flex gap-2 align-items-start mb-3">
+                            <i class="bi bi-shield-check mt-1"></i>
+                            <div class="small mb-0">
+                                双因素认证已开启。登录时需额外输入验证器动态码，也可使用备份码完成验证。
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-4 align-items-center mb-4">
+                            <div>
+                                <div class="text-secondary small">剩余备份码</div>
+                                <div class="fs-3 fw-semibold" id="backup-count">0</div>
+                            </div>
+                            <div class="text-secondary small flex-grow-1" style="min-width:220px;">
+                                备份码为一次性码，可在丢失验证器时替代动态码登录；已存储的备份码不可回显，只能重新生成。
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary" id="btn-backup-codes">
+                                <i class="bi bi-key me-1"></i>重新生成备份码
+                            </button>
+                            <button type="button" class="btn btn-outline-warning d-none" id="btn-show-backups">
+                                <i class="bi bi-eye me-1"></i>查看本次生成的备份码
+                            </button>
+                            <button type="button" class="btn btn-outline-warning" id="btn-reset">
+                                <i class="bi bi-arrow-repeat me-1"></i>重置密钥 / 更换验证器
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" id="btn-disable">
+                                <i class="bi bi-shield-x me-1"></i>关闭双因素认证
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-body">
+                    <h6 class="mb-2"><i class="bi bi-lightbulb me-1"></i>使用说明</h6>
+                    <ul class="small text-secondary mb-0">
+                        <li>推荐使用阿里云 App 的「虚拟 MFA」或 Google Authenticator、Microsoft Authenticator 扫码绑定。</li>
+                        <li>TOTP 动态码由验证器在本地生成，本系统不依赖任何外部 MFA 云服务。</li>
+                        <li>开启后将一次性展示备份码，请离线妥善保存；刷新或离开页面后无法再次查看。</li>
+                        <li>更换手机或验证器前，请先「重置密钥」并重新绑定；若已丢失验证器，可使用备份码登录或联系管理员重置。</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 敏感操作验证码确认 -->
+    <div class="modal fade" id="proof-modal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="proof-form" novalidate>
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="proof-modal-title">安全验证</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-secondary small" id="proof-modal-desc"></p>
+                        <label class="form-label" for="proof-code">当前动态码或备份码</label>
+                        <input type="text" class="form-control" id="proof-code" name="code"
+                               autocomplete="one-time-code" maxlength="16"
+                               placeholder="输入 6 位动态码，或任意一张未使用的备份码"
+                               data-validation="required|minLength:6|maxLength:16"
+                               data-validation-message-required="请输入当前验证码"
+                               data-validation-message-minLength="请输入 6 位动态码或备份码"
+                               data-validation-message-maxLength="输入长度不能超过 16 位">
+                        <div class="invalid-feedback">
+                            <span class="validation-text"></span>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="submit" class="btn btn-primary" id="proof-submit">确认</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- 备份码展示 -->
+    <div class="modal fade" id="backup-modal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="backup-modal-title">备份码</h5>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning small d-flex gap-2 align-items-start">
+                        <i class="bi bi-exclamation-triangle mt-1"></i>
+                        <div class="mb-0">
+                            备份码仅此一次展示，刷新或离开页面后无法再次查看。每张备份码只能使用一次，请复制并离线妥善保存。
+                        </div>
+                    </div>
+                    <div id="backup-list" class="row row-cols-2 row-cols-sm-3 g-2 font-monospace mb-3"></div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-outline-primary" id="btn-copy-backups">
+                            <i class="bi bi-clipboard me-1"></i>复制全部备份码
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" id="btn-backup-saved" data-bs-dismiss="modal">
+                        我已保存
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{/block}

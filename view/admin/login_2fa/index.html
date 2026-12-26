@@ -1,0 +1,143 @@
+{extend name="__WISE_VIEW__/base" /}
+
+{block name="title"}双因素认证{/block}
+
+{block name="content"}
+<div class="container" style="max-width: 560px; margin-top: 8vh;">
+    <div class="card">
+        <div class="card-body p-4">
+            <h5 class="mb-3"><i class="bi bi-shield-lock me-1"></i>双因素认证</h5>
+            <p class="text-muted small mb-3">账号：<strong>{$user_label|default=''}</strong></p>
+
+            {if $totp_qr}
+            <div class="text-center mb-3">
+                <img src="{$totp_qr}" alt="TOTP 二维码" style="width:180px;height:180px;border:1px solid #eee;border-radius:8px;">
+            </div>
+            {/if}
+
+            {if !empty($channels)}
+            <div class="btn-group w-100 mb-3" id="channel-tabs" role="group">
+                {foreach $channels as $channel}
+                <button type="button" class="btn btn-outline-primary channel-btn{if $channel.default} active{/if}" data-channel="{$channel.name}">{$channel.label}</button>
+                {/foreach}
+            </div>
+            {/if}
+
+            <div class="mb-3">
+                <label class="form-label" for="code-input">验证码</label>
+                <input type="text" class="form-control" id="code-input" name="code" autocomplete="one-time-code" placeholder="请输入动态码/验证码或备份码">
+            </div>
+
+            <div class="mb-3" id="send-row" style="display:none;">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="send-btn">发送验证码</button>
+            </div>
+
+            {if $remember_enabled}
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="remember-device" value="1">
+                <label class="form-check-label" for="remember-device">记住此设备</label>
+            </div>
+            {/if}
+
+            <div class="small text-danger mb-2" id="msg-box"></div>
+            <button type="button" class="btn btn-primary w-100" id="verify-btn">验证</button>
+        </div>
+    </div>
+</div>
+{/block}
+
+{block name="js"}
+<script type="text/javascript" nonce="{$csp_nonce|default=''}">
+(function () {
+    var csrf = '{$csrf_token}';
+    var verifyUrl = '/admin/auth/2fa/verify';
+    var sendUrl = '/admin/auth/2fa/send';
+    var channel = '{$default_channel}';
+    var msgBox = document.getElementById('msg-box');
+    var codeInput = document.getElementById('code-input');
+    var sendRow = document.getElementById('send-row');
+    var sendBtn = document.getElementById('send-btn');
+    var verifyBtn = document.getElementById('verify-btn');
+    var rememberEl = document.getElementById('remember-device');
+
+    function showMsg(text, danger) {
+        if (!msgBox) return;
+        msgBox.className = 'small mb-2 ' + (danger ? 'text-danger' : 'text-success');
+        msgBox.textContent = text || '';
+    }
+
+    function refreshSendRow() {
+        if (sendRow) {
+            sendRow.style.display = channel && channel !== 'totp' ? '' : 'none';
+        }
+    }
+
+    var tabs = document.querySelectorAll('.channel-btn');
+    tabs.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            tabs.forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            channel = btn.getAttribute('data-channel') || '';
+            refreshSendRow();
+            showMsg('', false);
+        });
+    });
+
+    function postJson(url, payload) {
+        return fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-Token': csrf
+            },
+            body: JSON.stringify(payload)
+        }).then(function (res) { return res.json(); });
+    }
+
+    if (sendBtn) {
+        sendBtn.addEventListener('click', function () {
+            sendBtn.disabled = true;
+            postJson(sendUrl, { channel: channel }).then(function (res) {
+                showMsg(res.msg || (res.code === 0 ? '验证码已发送' : '发送失败'), res.code !== 0);
+            }).catch(function () {
+                showMsg('发送失败，请稍后重试', true);
+            }).finally(function () {
+                sendBtn.disabled = false;
+            });
+        });
+    }
+
+    if (verifyBtn) {
+        verifyBtn.addEventListener('click', function () {
+            var code = (codeInput && codeInput.value ? codeInput.value : '').trim();
+            if (!code) {
+                showMsg('请输入验证码', true);
+                return;
+            }
+            verifyBtn.disabled = true;
+            postJson(verifyUrl, {
+                channel: channel,
+                code: code,
+                remember: rememberEl && rememberEl.checked ? '1' : '0'
+            }).then(function (res) {
+                if (res.code === 0) {
+                    var data = res.data || {};
+                    window.location.href = data.redirect || '/admin/index';
+                    return;
+                }
+                showMsg(res.msg || '验证码错误或已过期', true);
+            }).catch(function () {
+                showMsg('验证失败，请稍后重试', true);
+            }).finally(function () {
+                verifyBtn.disabled = false;
+            });
+        });
+    }
+
+    refreshSendRow();
+})();
+</script>
+{/block}
